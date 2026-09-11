@@ -184,6 +184,7 @@ class FoldOutput:
     fold: int
     metrics: Dict[str, Dict[str, float]]
     losses: Dict[str, List[float]]
+    repeat: int = 1
 
 
 def grouped_val_split(
@@ -366,6 +367,13 @@ def main() -> None:
                     default="inductive",
                     help="where reviewer/business aggregates come from")
     ap.add_argument("--quick", action="store_true", help="one fold, 64 SVD dims")
+    ap.add_argument("--repeats", type=int, default=1,
+                    help="repeats of the whole k-fold split, each with a different "
+                         "shuffle seed. --repeats 5 --folds 5 gives 25 paired "
+                         "observations, so the signed-rank test can reach "
+                         "p < 0.05 (at n=5 its floor is 0.0625).")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="recompute folds even if a cached result exists")
     args = ap.parse_args()
 
     logging.basicConfig(
@@ -389,17 +397,45 @@ def main() -> None:
     n_folds = 1 if args.quick else args.folds
     svd_dim = 64 if args.quick else args.svd_components
 
-    cv = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=SEED)
+    n_repeats = 1 if args.quick else args.repeats
+    suffix_ = "" if args.features == "inductive" else f"_{args.features}"
+    cache_dir = METRICS_DIR / ".cache" / f"by_{args.group_by}{suffix_}_f{args.folds}"
+    if not args.no_cache:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
     outs: List[FoldOutput] = []
-    for i, (tr, te) in enumerate(cv.split(df, y, groups), start=1):
-        outs.append(run_fold(i, df, tr, te, svd_dim, group_col,
-                             transductive=(args.features == "transductive")))
-        if len(outs) >= n_folds:
-            break
+    for r in range(1, n_repeats + 1):
+        # A different shuffle seed per repeat gives a genuinely different
+        # partition; the grouping constraint still holds within each one.
+        cv = StratifiedGroupKFold(
+            n_splits=args.folds, shuffle=True, random_state=SEED + r - 1
+        )
+        for i, (tr, te) in enumerate(cv.split(df, y, groups), start=1):
+            cache_f = cache_dir / f"rep{r}_fold{i}.json"
+            if not args.no_cache and cache_f.exists():
+                c = json.loads(cache_f.read_text())
+                outs.append(FoldOutput(fold=c["fold"], metrics=c["metrics"],
+                                       losses=c["losses"], repeat=c["repeat"]))
+                logger.info("repeat %d/%d fold %d/%d: loaded from cache",
+                            r, n_repeats, i, args.folds)
+            else:
+                logger.info("repeat %d/%d fold %d/%d", r, n_repeats, i, args.folds)
+                o = run_fold(i, df, tr, te, svd_dim, group_col,
+                             transductive=(args.features == "transductive"))
+                o.repeat = r
+                outs.append(o)
+                if not args.no_cache:
+                    cache_f.write_text(json.dumps(
+                        {"fold": o.fold, "repeat": o.repeat,
+                         "metrics": o.metrics, "losses": o.losses}))
+            if n_repeats == 1 and len(outs) >= n_folds:
+                break
 
     result = aggregate(outs, reference="ReviewGuard (Fusion)")
     result["config"] = {
-        "folds": n_folds, "svd_components": svd_dim, "seed": SEED,
+        "folds": n_folds, "repeats": n_repeats,
+        "paired_observations": len(outs),
+        "svd_components": svd_dim, "seed": SEED,
         "behavior_features": BehaviorFeaturizer().feature_names,
         "feature_regime": args.features,
         "text_encoder": "TF-IDF(word 1-2gram + char 3-5gram) -> SVD + stylometric",
@@ -408,7 +444,7 @@ def main() -> None:
     }
     result["product_leakage_audit"] = leak
     result["per_fold"] = [
-        {"fold": o.fold, "metrics": o.metrics} for o in outs
+        {"fold": o.fold, "repeat": o.repeat, "metrics": o.metrics} for o in outs
     ]
 
     METRICS_DIR.mkdir(parents=True, exist_ok=True)

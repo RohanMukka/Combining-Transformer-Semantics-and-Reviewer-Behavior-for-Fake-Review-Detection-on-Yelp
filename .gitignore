@@ -17,14 +17,10 @@ poster/poster_v*-*.jpg
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+.pytest_cache/
+.venv/
+venv/
 
-# Data and Scratch files
-# data/
+# Scratch
 scratch_fix_data.py
-
 demo_video.mp4
-
-# LaTeX build artifacts
-paper/*.aux
-paper/*.log
-paper/*.out

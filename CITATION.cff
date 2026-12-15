@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "The Protocol Gap Is Not a Property of Your Model: Leakage and Information in YelpCHI Fake Review Detection"
+authors:
+  - family-names: Mukka
+    given-names: Rohan
+    affiliation: "School of Computer Science, University of Oklahoma"
+  - family-names: Donthi Reddy
+    given-names: Rithwik Reddy
+    affiliation: "School of Computer Science, University of Oklahoma"
+type: software
+license: MIT
+keywords:
+  - fake review detection
+  - data leakage
+  - evaluation protocol
+  - YelpCHI
+  - graph neural networks

@@ -1,13 +1,79 @@
-# ReviewGuard: Fake Review Detection on Yelp
+# ReviewGuard
 
+**Fake review detection on Yelp, and a measurement of how much of the
+benchmark's usual accuracy is leakage rather than learning.**
+
+[![CI](https://github.com/RohanMukka/ReviewGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/RohanMukka/ReviewGuard/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-orange?style=flat-square&logo=pytorch)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
+[![Paper](https://img.shields.io/badge/Paper-PDF-b31b1b?style=flat-square)](paper/main.pdf)
 
-A two-branch fake review detector for YelpCHI, and an evaluation of how much of
-the performance usually reported on that benchmark is real.
+ReviewGuard detects fake reviews in YelpCHI (45,954 reviews, 14.5% fake) by
+combining what a review *says* with how its *reviewer and business behave*.
+Building it, we found the benchmark's standard evaluation lets the model
+recognise targeted businesses instead of fake reviews. So the project became
+two things: a detector, and an evaluation protocol that separates real
+generalisation from leakage, with every reported number checked in CI.
 
-## Summary
+## Key findings
+
+- **Business identity alone predicts the label at 0.951 AUC.** 657 of 1,224
+  businesses have no fake reviews at all, so random splits reward memorising
+  which restaurants were targeted.
+- **Grouping folds by business drops a behavioural random forest from 0.934 to
+  0.646 AUC, but about 87% of that drop is withheld information, not leakage.**
+  Label-free business profiles (review length, rating spread, size) still
+  predict an unseen business at 0.805 AUC.
+- **The fusion result depends on the protocol.** With label-free profiles,
+  behaviour alone (0.917) beats the text + behaviour fusion model (0.853) on
+  5 of 5 folds.
+- **The public dataset has two corrupted inputs.** Its timestamp column predicts
+  the label at 0.965 AUC by itself (it was generated conditioned on the class),
+  and its shipped behavioural-feature file is noise. Both are excluded.
+- **Graph models re-leak through structure.** Two node-degree counts recover
+  about three quarters of a GNN's advantage under a business-disjoint split.
+
+![Business-disjoint evaluation removes most of the apparent performance](results/figures/protocol_comparison.png)
+
+## What's in it
+
+- **Leakage-safe feature pipeline:** 19 behavioural and 266 text features, all
+  fitted inside each training fold. Tests confirm that shuffling every label
+  leaves every feature unchanged.
+- **Models:** a PyTorch fusion MLP with focal loss, TF-IDF + SVD text encoding
+  with stylometry, a relation-aware GNN over the review graph, and 6 comparison
+  models.
+- **Evaluation:** grouped 5-fold CV over 2 split types × 2 feature regimes,
+  per-model threshold tuning, and Wilcoxon significance tests.
+- **Reproducibility:** the paper's LaTeX tables are generated from the metrics
+  files, and CI fails if any number quoted in the paper drifts from them.
+
+**Stack:** Python · PyTorch · scikit-learn · pandas · SciPy · SHAP · pytest ·
+GitHub Actions · Docker · LaTeX
+
+## Quickstart
+
+```bash
+make install   # CPU-only torch + dependencies
+make test      # unit tests, including the leakage checks
+make verify    # check every number in the paper against results/metrics
+```
+
+Or with Docker: `docker build -t reviewguard . && docker run --rm reviewguard`.
+Full reproduction steps are [below](#reproducing).
+
+## Paper
+
+**The Protocol Gap Is Not a Property of Your Model: Leakage and Information in
+YelpCHI Fake Review Detection.** Rohan Mukka and Rithwik Reddy Donthi Reddy,
+School of Computer Science, University of Oklahoma.
+[PDF](paper/main.pdf) · [arXiv source](arxiv-submission.tar.gz) ·
+[poster](poster/reviewguard_poster.pdf)
+
+---
+
+## Findings in detail
 
 Fake reviews in YelpCHI are concentrated by business. 657 of its 1,224
 businesses contain **zero** fake reviews, and the per-business fake rate alone
@@ -53,6 +119,8 @@ split, models or tuning changed:
 | Text-only MLP | **+0.000** |
 | TF-IDF + LogReg | **+0.000** |
 | TF-IDF + LinearSVM | **+0.000** |
+
+![Business-disjoint split, both feature regimes](results/figures/regime_comparison.png)
 
 Text models move by *exactly* zero to three decimals. The regime governs only
 reviewer/business aggregates and text models consume none, so a nonzero value
@@ -180,8 +248,12 @@ Three choices matter for interpreting the numbers:
 
 ## Reproducing
 
+Everything runs on CPU. `make reproduce` runs the whole sequence below; the
+individual steps are:
+
 ```bash
-pip install -r requirements.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-dev.txt
 
 # 1. Audit the raw data and write the trusted review table
 python -m src.build_real_dataset
@@ -203,6 +275,9 @@ python -m src.dump_fold_scores --fold 1 --group-by product
 # 4. Figures and LaTeX tables
 python -m src.make_figures
 python -m src.make_tables
+
+# 5. Check every number quoted in the paper against the metrics
+python -m src.verify_paper_numbers
 ```
 
 Building the paper:
@@ -225,6 +300,10 @@ src/
   dump_fold_scores.py       single-fold scores for curve figures + SHAP
   make_figures.py           all figures
   make_tables.py            all LaTeX tables, from the metrics JSON
+  verify_paper_numbers.py   every number in the paper's prose vs. the metrics
+tests/                      unit tests: leakage, protocol, encoders, graph, paper numbers
+legacy/                     the superseded first-version pipeline, kept for the record
+docs/                       project proposal and course report
 results/metrics/
   real_yelpchi_results_by_product.json   primary split, inductive
   real_yelpchi_results_by_user.json      comparison split, inductive
@@ -245,7 +324,8 @@ them read no review text: it loaded the 32 precomputed metadata features from
 `YelpChi.mat`, split the vector in half, and labelled the halves "behavior" and
 "text". Its baselines, reported as "TF-IDF + SVM" and "TF-IDF + LogReg", were
 fit on the same metadata features and left at a 0.5 threshold. Those outputs are
-retained under `results/metrics/superseded/` with a full explanation.
+retained under `results/metrics/superseded/` with a full explanation, and the
+code that produced them under `legacy/`.
 
 ## Dataset
 

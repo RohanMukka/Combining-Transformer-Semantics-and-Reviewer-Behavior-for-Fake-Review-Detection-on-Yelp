@@ -3,7 +3,7 @@
 **Fake review detection on Yelp, and a measurement of how much of the
 benchmark's usual accuracy is leakage rather than learning.**
 
-[![CI](https://github.com/RohanMukka/Combining-Transformer-Semantics-and-Reviewer-Behavior-for-Fake-Review-Detection-on-Yelp/actions/workflows/ci.yml/badge.svg)](https://github.com/RohanMukka/Combining-Transformer-Semantics-and-Reviewer-Behavior-for-Fake-Review-Detection-on-Yelp/actions/workflows/ci.yml)
+[![CI](https://github.com/RohanMukka/ReviewGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/RohanMukka/ReviewGuard/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-orange?style=flat-square&logo=pytorch)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
